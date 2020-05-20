@@ -7,15 +7,71 @@ soong_config_module_type {
         "headless",
         "llvmsa",
         "gralloc4",
+        "udfps",
+        "default",
+        "var3",
     ],
     properties: [
         "cflags",
+        "enabled",
         "srcs",
+        "header_libs",
     ],
 }
 
+soong_config_module_type {
+	name: "qtidisplay_prebuilt_defaults",
+	module_type: "cc_defaults",
+	config_namespace: "qtidisplay",
+	bool_variables: [
+		"var1",
+		"var2",
+		"var3",
+	],
+	properties: [
+		"enabled",
+	],
+}
+
+qtidisplay_prebuilt_defaults {
+	name: "qtidisplay_prebuilt_var1_defaults",
+	soong_config_variables: {
+		var1 : {
+			enabled: true,
+			conditions_default: {
+				enabled: false,
+			},
+		},
+	},
+}
+
+qtidisplay_prebuilt_defaults {
+	name: "qtidisplay_prebuilt_var2_defaults",
+	soong_config_variables: {
+		var2 : {
+			enabled: true,
+			conditions_default: {
+				enabled: false,
+			},
+		},
+	},
+}
+
+qtidisplay_prebuilt_defaults {
+	name: "qtidisplay_prebuilt_var3_defaults",
+	soong_config_variables: {
+		var3 : {
+			enabled: true,
+			conditions_default: {
+				enabled: false,
+			},
+		},
+	},
+}
+
+
 qtidisplay_cc_defaults {
-    name: "qtidisplay_defaults",
+    name: "qtidisplay_common_defaults",
     cflags: [
         "-Wno-missing-field-initializers",
         "-Wall",
@@ -26,13 +82,12 @@ qtidisplay_cc_defaults {
         "libcutils",
         "libutils",
     ],
-    header_libs: ["display_headers"],
     soong_config_variables: {
         drmpp: {
             cflags: ["-DPP_DRM_ENABLE"],
         },
         headless: {
-            cflags: ["-DTARGET_HEADLESS"],
+            cflags: ["-DTARGET_HEADLESS", "-DQMAA"],
         },
         llvmsa: {
             cflags: [
@@ -43,7 +98,39 @@ qtidisplay_cc_defaults {
         gralloc4: {
             cflags: ["-DTARGET_USES_GRALLOC4"],
         },
+        udfps: {
+            cflags: ["-DUDFPS_ZPOS"],
+        },
+        var3 : {
+            enabled: false,
+            conditions_default: {
+                enabled: true,
+            },
+        },
     },
+}
+
+qtidisplay_cc_defaults {
+    name: "qtidisplay_defaults",
+    defaults: ["qtidisplay_common_defaults"],
+    soong_config_variables: {
+        default: {
+            header_libs: ["display_headers", "qti_kernel_headers"],
+        },
+        headless: {
+            header_libs: ["display_headers"],
+            enabled: false,
+            conditions_default: {
+                enabled: true,
+            },
+        },
+    },
+}
+
+qtidisplay_cc_defaults {
+    name: "qti_qmaa_display_defaults",
+    defaults: ["qtidisplay_common_defaults"],
+    header_libs: ["qmaa_display_headers"],
 }
 
 cc_library_headers {
@@ -79,6 +166,20 @@ cc_library_headers {
     ],
 }
 
+cc_library_headers {
+    name: "qmaa_display_headers",
+    vendor: true,
+    export_include_dirs: [
+
+    ],
+    header_libs: [
+        "display_debug_headers",
+    ],
+    export_header_lib_headers: [
+        "display_debug_headers",
+    ],
+}
+
 subdirs = [
     "init",
     "libqservice",
@@ -94,4 +195,6 @@ subdirs = [
     "sde-drm",
     "sdm/libs/utils",
     "sdm/libs/core",
+    "qmaa",
+    "oem_services",
 ]

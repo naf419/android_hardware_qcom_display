@@ -22,6 +22,12 @@
 * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
+/*
+ * Changes from Qualcomm Innovation Center are provided under the following license:
+ * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved.
+ * SPDX-License-Identifier: BSD-3-Clause-Clear
+ */
+
 /*! @file layer_stack.h
   @brief File for display layer stack structure which represents a drawing buffer.
 
@@ -40,9 +46,15 @@
 #include <unordered_map>
 #include <memory>
 #include <bitset>
+#include <string>
+#include <tuple>
 
 #include "layer_buffer.h"
 #include "sdm_types.h"
+
+#ifdef UDFPS_ZPOS
+#include <display/drm/sde_drm.h>
+#endif
 
 namespace sdm {
 
@@ -62,6 +74,9 @@ enum LayerBlending {
   kBlendingCoverage,        //!< Pixel color is expressed using straight alpha in color tuples. If
                             //!< plane alpha is less than 0xff, apply modulation as well.
                             //!<   pixel.rgb = src.rgb x src.a + dest.rgb x (1 - src.a)
+
+  kBlendingSkip,            //!< Used only to denote layer should not be staged for blending, but
+                            //!< still requires fetch resources for a different HW block
 };
 
 /*! @brief This enum represents display layer composition types.
@@ -83,6 +98,8 @@ enum LayerComposition {
 
   kCompositionStitch,       //!< This layer will be drawn onto the target buffer by GPU. No blend
                             //!< required.
+
+  kCompositionDemura,       //!< This layer will be applied by Demura HW. No blend required.
 
   kCompositionSDE,          //!< This layer will be composed by SDE. It must not be composed by
                             //!< GPU or Blit.
@@ -111,6 +128,9 @@ enum LayerComposition {
 
   kCompositionStitchTarget,  //!< This layer will hold result of composition for layers marked fo
                              //!< Blit composition.
+
+  kCompositionCWBTarget,     //!< This layer will hold result of composition for layers marked for
+                             //!< CWB composition in case of Idle fallback.
 };
 
 enum LayerUpdate {
@@ -120,7 +140,24 @@ enum LayerUpdate {
   kSurfaceInvalidate,
   kClientCompRequest,
   kColorTransformUpdate,
+  kContentMetadata,
   kLayerUpdateMax,
+};
+
+enum GeometryChanges {
+  kNone         = 0x000,
+  kBlendMode    = 0x001,
+  kDataspace    = 0x002,
+  kDisplayFrame = 0x004,
+  kPlaneAlpha   = 0x008,
+  kSourceCrop   = 0x010,
+  kTransform    = 0x020,
+  kZOrder       = 0x040,
+  kAdded        = 0x080,
+  kRemoved      = 0x100,
+  kBufferGeometry = 0x200,
+  kColorTransform = 0x400,
+  kDefault      = 0xFFFF,
 };
 
 /*! @brief This structure defines rotation and flip values for a display layer.
@@ -168,18 +205,49 @@ struct LayerFlags {
                               //!< is a cursor
                               //!< Display Device may handle this layer using HWCursor
 
-      uint32_t single_buffer : 1;  //!< This flag shall be set by client to indicate that the layer
-                                   //!< uses only a single buffer that will not be swapped out
+      uint32_t single_buffer : 1;
+                              //!< This flag shall be set by client to indicate that the layer
+                              //!< uses only a single buffer that will not be swapped out
 
-      uint32_t color_transform : 1;  //!< This flag will be set by SDM when the layer
-                                     //!< has a custom matrix
+      uint32_t color_transform : 1;
+                              //!< This flag will be set by SDM when the layer has a custom matrix
 
-      uint32_t is_game : 1;  //!< This flag shall be set by client to indicate that this layer
-                             //!< is a game layer.
+      uint32_t is_game : 1;   //!< This flag shall be set by client to indicate that this layer
+                              //!< is a game layer.
 
-      uint32_t sde_preferred : 1;  //! This flag shall be set by client to indicate that this layer
-                                   //! will be composed by display device, layer with this flag
-                                   //! will have highest priority. To be used by OEMs only.
+      uint32_t sde_preferred : 1;
+                              //! This flag shall be set by client to indicate that this layer
+                              //! will be composed by display device, layer with this flag
+                              //! will have highest priority. To be used by OEMs only.
+
+      uint32_t is_demura : 1;
+                              //!< This flag shall be set to indicate that this layer
+                              //!< is a demura correction layer
+
+      uint32_t compatible : 1;
+                              //!< This flag shall be set by client to indicate that this layer
+                              //!< can be composed into the gpu target buffer that is passed along
+                              //!< with the current draw cycle.
+
+      uint32_t is_noise : 1;  //!< This flag shall be set by SDM to indicate this layer as noise
+
+      uint32_t is_cwb : 1;    //!< This flag shall be set by SDM to indicate that this layer is
+                              //!< CWB output layer
+
+      uint32_t reserved1 : 1;
+                              //!< This flag is reserved(1) for private usage
+      uint32_t reserved2 : 1;
+                              //!< This flag is reserved(2) for private usage
+      uint32_t reserved3 : 1;
+                              //!< This flag is reserved(3) for private usage
+      uint32_t reserved4 : 1;
+                              //!< This flag is reserved(4) for private usage
+      uint32_t has_metadata_refresh_rate : 1;
+                              //!< This flag is used to mark if layer uses metadata refresh rate
+#ifdef UDFPS_ZPOS
+      uint32_t fod_pressed : 1;    //!< This flag shall be set internally to mark the fod pressed
+                                   //!< layer
+#endif
     };
 
     uint32_t flags = 0;       //!< For initialization purpose only.
@@ -204,10 +272,10 @@ struct LayerRequestFlags {
                                    //!< source tone map.
       uint32_t rc: 1;  //!< This flag will be set by SDM when the layer is drawn by RC HW.
       uint32_t update_format: 1;   //!< This flag will be set by SDM when layer format is updated
-                                   //!< The buffer format is mentioned in the LayerRequest Format
-      uint32_t update_color_metadata: 1;   //!< This flag will be set by SDM when layer color
-                                           //!< metadata is updated. The color metadata is
-                                           //!< mentioned in the LayerRequest Format
+                                   //!< The buffer format is mentioned in LayerRequest
+      uint32_t update_color_metadata: 1;  //!< This flag will be set by SDM when layer color
+                                          //!< metadata is updated. The color metadata is
+                                          //!< mentioned in LayerRequest
     };
     uint32_t request_flags = 0;  //!< For initialization purpose only.
                                  //!< Shall not be refered directly.
@@ -223,16 +291,13 @@ struct LayerRequestFlags {
 */
 struct LayerRequest {
   LayerRequestFlags flags;  // Flags associated with this request
-  LayerBufferFormat format = kFormatRGBA8888;  // Requested format - Used with tone_map and
-                                               // update_format flags
+  LayerBufferFormat format = kFormatRGBA8888;  // Requested format
   ColorMetaData color_metadata = { .colorPrimaries = ColorPrimaries_BT709_5,
                                    .range = Range_Full,
                                    .transfer = Transfer_sRGB };
                                   // Requested color metadata
-  uint32_t width = 0;   // Requested unaligned width.
-                        // Used with tone_map flag
+  uint32_t width = 0;  // Requested unaligned width.
   uint32_t height = 0;  // Requested unalighed height
-                        // Used with tone_map flag
 };
 
 /*! @brief This structure defines flags associated with a layer stack. The 1-bit flag can be set to
@@ -273,18 +338,40 @@ struct LayerStackFlags {
                                       //!< stack contains s3d layer, and the layer stack can enter
                                       //!< s3d mode.
 
-      uint32_t post_processed_output : 1;  // If output_buffer should contain post processed output
-                                           // This applies only to primary displays currently
+      uint32_t post_processed_output : 1;  //!< If output_buffer should contain post processed
+                                           //!< output. This flag is set to 1 for DSPP tap point
+                                           //!< and 0 for LM tap point. This flag is set to 1 for
+                                           //!< Demura tap point also, but then SDM must use
+                                           //!< cwb_config.tap_point (in LayerStack) only for
+                                           //!< recognizing the tappoint.
 
       uint32_t hdr_present : 1;  //!< Set if stack has HDR content
 
-      uint32_t fast_path : 1;    //!< Preference for fast/slow path draw-cycle, set by client.
-
       uint32_t mask_present : 1;  //!< Set if layer stack has mask layers.
 
-      uint32_t config_changed : 1;  //!< This flag indicates Display config must be validated.
+      uint32_t advance_fb_present : 1;  //!< Set if layer stack has next frame buffer set.
 
-      uint32_t scaling_rgb_layer_present : 1; //!< This flag indicates scaling rgb layer presense
+      uint32_t layer_id_support : 1;  //! This flag shall be set by Client to indicate that it has
+                                      //! set the unique Layer Id on each SDM Layer, which will
+                                      //! persist across draw cycles until the layer gets removed.
+
+      uint32_t stitch_present : 1;  //!< This flag shall be set to true to indicate stack has stitch
+
+      uint32_t demura_present : 1;  //!< This flag shall be set to true to indicate stack has demura
+
+      uint32_t noise_present : 1;  //!< Set if stack has noise layer
+
+      uint32_t reserved1 : 1;  //!< This flag is reserved(1) for private usage
+
+      uint32_t reserved2 : 1;  //!< This flag is reserved(2) for private usage
+
+      uint32_t reserved3 : 1;  //!< This flag is reserved(3) for private usage
+
+      uint32_t reserved4 : 1;  //!< This flag is reserved(4) for private usage
+
+      uint32_t scaling_rgb_layer_present : 1;  //!< This flag indicates scaling rgb layer presence
+
+      bool use_metadata_refresh_rate : 1;
     };
 
     uint32_t flags = 0;               //!< For initialization purpose only.
@@ -422,6 +509,14 @@ struct Layer {
                                                               0.0, 0.0, 1.0, 0.0,
                                                               0.0, 0.0, 0.0, 1.0 };
   std::bitset<kLayerUpdateMax> update_mask = 0;
+
+  uint32_t geometry_changes = GeometryChanges::kDefault;
+
+  uint64_t layer_id = 0;                           //!< A Unique Layer Id which will persist across
+                                                   //!< frames until layer gets removed from stack,
+                                                   //!< if LayerStackFlag layer_id_support is True.
+
+  std::string layer_name = "";                     //!< Layer full name
 };
 
 /*! @brief This structure defines the color space + transfer of a given layer.
@@ -438,6 +533,25 @@ struct PrimariesTransfer {
   }
 };
 
+/*! @brief This enum represents the Tappoints for CWB that are supported by the hardware. */
+enum CwbTapPoint {
+  kLmTapPoint,      // This is set by client to use Layer Mixer output for CWB.
+  kDsppTapPoint,    // This is set by client to use DSPP output for CWB.
+  kDemuraTapPoint,  // This is set by client to use Demura output for CWB.
+};
+
+/*! @brief This structure defines the configuration variables needed to perform CWB.
+
+  @sa LayerStack
+*/
+struct CwbConfig {
+  bool pu_as_cwb_roi = false;                        //!< Whether to include the PU ROI generated
+                                                     //!< from app layers in CWB ROI.
+  LayerRect cwb_roi = {};                            //!< Client specified ROI rect for CWB.
+  LayerRect cwb_full_rect = {};                      //!< Same as Output buffer Rect (unaligned).
+  CwbTapPoint tap_point = CwbTapPoint::kLmTapPoint;  //!< Client specified tap point for CWB.
+  void *dither_info = nullptr;                       //!< Pointer to the cwb dither setting.
+};
 
 /*! @brief This structure defines a layer stack that contains layers which need to be composed and
   rendered onto the target.
@@ -445,6 +559,16 @@ struct PrimariesTransfer {
   @sa DisplayInterface::Prepare
   @sa DisplayInterface::Commit
 */
+
+struct LayerStackRequestFlags {
+  union {
+    struct {
+      uint32_t trigger_refresh : 1;
+    };
+    uint32_t request_flags = 0;  //!< For initialization purpose only.
+                                 //!< Shall not be refered directly.
+  };
+};
 
 struct LayerStack {
   std::vector<Layer *> layers = {};    //!< Vector of layer pointers.
@@ -469,9 +593,23 @@ struct LayerStack {
 
   uint64_t elapse_timestamp = 0;       //!< system time until which display commit needs to be held
 
+  bool block_on_fb = true;             //!< Indicates if there is a need to block
+                                       //!< on GPU composed o/p.
+
+  bool needs_validate = false;         //!< Change in mode/colospace/fps etc
+  bool solid_fill_enabled = false;
+  bool tonemapper_active  = false;
+  CwbConfig *cwb_config = NULL;        //!< Struct that contains the original CWB configuration
+                                       //!< provided by CWB client.
+  bool validate_only = false;
+  bool client_incompatible = false;    //!< Flag to disable async commit when client target is
+                                       //!< not compatible.
+
+  LayerStackRequestFlags request_flags;  //!< request flags on this LayerStack by SDM.
+
+  uint32_t force_refresh_rate = 0;
 };
 
 }  // namespace sdm
 
 #endif  // __LAYER_STACK_H__
-

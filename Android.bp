@@ -15,7 +15,7 @@ soong_config_module_type {
 }
 
 qtidisplay_cc_defaults {
-    name: "qtidisplay_defaults",
+    name: "qtidisplay_common_defaults",
     cflags: [
         "-Wno-missing-field-initializers",
         "-Wall",
@@ -26,7 +26,6 @@ qtidisplay_cc_defaults {
         "libcutils",
         "libutils",
     ],
-    header_libs: ["display_headers"],
     soong_config_variables: {
         drmpp: {
             cflags: ["-DPP_DRM_ENABLE"],
@@ -44,6 +43,18 @@ qtidisplay_cc_defaults {
             cflags: ["-DTARGET_USES_GRALLOC4"],
         },
     },
+}
+
+qtidisplay_cc_defaults {
+    name: "qtidisplay_defaults",
+    defaults: ["qtidisplay_common_defaults"],
+    header_libs: ["display_headers"],
+}
+
+qtidisplay_cc_defaults {
+    name: "qti_qmaa_display_defaults",
+    defaults: ["qtidisplay_common_defaults"],
+    header_libs: ["qmaa_display_headers"],
 }
 
 cc_library_headers {
@@ -75,6 +86,20 @@ cc_library_headers {
     export_header_lib_headers: [
         "libhardware_headers",
         "display_intf_headers",
+        "display_debug_headers",
+    ],
+}
+
+cc_library_headers {
+    name: "qmaa_display_headers",
+    vendor: true,
+    export_include_dirs: [
+
+    ],
+    header_libs: [
+        "display_debug_headers",
+    ],
+    export_header_lib_headers: [
         "display_debug_headers",
     ],
 }

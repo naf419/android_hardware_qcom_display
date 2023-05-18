@@ -167,6 +167,9 @@ class HWCDisplayBuiltIn : public HWCDisplay, public SyncTask<LayerStitchTaskCode
                                       int32_t dataspace, hwc_region_t damage);
   virtual bool IsSmartPanelConfig(uint32_t config_id);
   virtual bool HasSmartPanelConfig(void);
+  virtual bool HasOverridenDozeMode(void) {
+    return override_doze_mode_;
+  }
   virtual int Deinit();
   virtual bool IsQsyncCallbackNeeded(bool *qsync_enabled, int32_t *refresh_rate,
                                      int32_t *qsync_refresh_rate);
@@ -263,6 +266,7 @@ class HWCDisplayBuiltIn : public HWCDisplay, public SyncTask<LayerStitchTaskCode
   int perf_hint_large_comp_cycle_ = 0;
   bool disable_dyn_fps_ = false;
   bool enhance_idle_time_ = false;
+  bool override_doze_mode_ = false;
   bool force_reset_validate_ = false;
 
   // NULL display

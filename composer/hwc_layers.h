@@ -65,20 +65,6 @@ bool IsBT2020(const ColorPrimaries &color_primary);
 int32_t TranslateFromLegacyDataspace(const int32_t &legacy_ds);
 DisplayError ColorMetadataToDataspace(ColorMetaData color_metadata, Dataspace *dataspace);
 
-enum GeometryChanges {
-  kNone         = 0x000,
-  kBlendMode    = 0x001,
-  kDataspace    = 0x002,
-  kDisplayFrame = 0x004,
-  kPlaneAlpha   = 0x008,
-  kSourceCrop   = 0x010,
-  kTransform    = 0x020,
-  kZOrder       = 0x040,
-  kAdded        = 0x080,
-  kRemoved      = 0x100,
-  kBufferGeometry = 0x200,
-};
-
 enum LayerTypes {
   kLayerUnknown = 0,
   kLayerApp = 1,
